@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes drawLine {
+      from { stroke-dashoffset: var(--len, 1000); }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes growUp {
+      from { transform: scaleY(0); }
+      to { transform: scaleY(1); }
+    }
+    @keyframes growRight {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.75); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .anim-line {
+      stroke-dasharray: var(--len, 1000);
+      stroke-dashoffset: var(--len, 1000);
+      animation: drawLine 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .anim-up {
+      transform-box: fill-box;
+      transform-origin: bottom;
+      animation: growUp 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    }
+    .anim-right {
+      transform-box: fill-box;
+      transform-origin: left;
+      animation: growRight 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    }
+    .anim-pop {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: popIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    }
+    .anim-fade {
+      animation: fadeIn 0.5s ease-out backwards;
+    }
+  </style>
+<style>:root{--background:#0b0f17;--card:#121826;--card-border:#232c3d;--foreground:#f3f4f6;--muted-foreground:#9ca3af;--primary:#0a7bff;--primary-foreground:#ffffff;--secondary:#1f2937;--secondary-foreground:#e5e7eb;--code-foreground:#93c5fd;}body{max-width:1040px;margin:0 auto;padding:16px;background:var(--background)!important;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif;}</style>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="py-2 space-y-3 min-w-0">
+    <!-- 顶部控制条：主题切换 + 场景筛选 + 重播 -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+      <div class="flex flex-wrap items-center gap-1.5" id="theme-bar"></div>
+      <button id="replay-btn" class="px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--card)] border border-[var(--card-border)] hover:border-[var(--primary)] transition cursor-pointer">
+        ↻ 重播动效
+      </button>
+    </div>
+
+    <!-- 分类筛选条 -->
+    <div class="flex flex-wrap gap-1.5" id="cat-bar"></div>
+
+    <!-- 20 个图表快捷按钮网格 -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-1.5" id="chart-grid"></div>
+
+    <!-- 16:9 实时范例舞台 -->
+    <div class="rounded-xl overflow-hidden border border-[var(--card-border)] bg-[var(--card)]">
+      <div class="relative w-full" style="aspect-ratio: 16 / 9;">
+        <div id="stage" class="w-full h-full"></div>
+      </div>
+
+      <!-- 场景说明 + 转场搭配 + 代码 -->
+      <div class="p-3 space-y-2.5 border-t border-[var(--card-border)] text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="meta-comp" class="font-mono font-semibold text-sm text-[var(--foreground)]"></span>
+            <span id="meta-cat" class="px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)]"></span>
+            <span id="meta-trans" class="px-2 py-0.5 rounded border border-[var(--card-border)] text-[var(--primary)] font-medium"></span>
+          </div>
+          <button id="copy-btn" class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">
+            复制调用代码
+          </button>
+        </div>
+        <p id="meta-when" class="text-[var(--muted-foreground)] leading-relaxed"></p>
+        <pre id="meta-code" class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--card-border)] overflow-x-auto font-mono text-xs text-[var(--code-foreground)] leading-relaxed"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const THEMES = {
+      paper: {
+        label: "纸艺米白",
+        bg: "#F2EBDD", card: "#E6DCC4", ink: "#1A1A1A", ink2: "#4A4640",
+        grid: "rgba(26,26,26,0.12)", accent: "#D62E1F", good: "#2E8A5A",
+        series: ["#D62E1F", "#1A86A6", "#A87818", "#2E62B0", "#2E8A5A", "#8E4FA0"],
+        neu: ["#3A3732", "#5A5650", "#7A756D", "#ADA79E"],
+        seq: ["#F6DCD3", "#EDB3A3", "#E2856F", "#D62E1F", "#A8221A"],
+        swatch: "#F2EBDD", dot: "#D62E1F"
+      },
+      techBlue: {
+        label: "深蓝科技",
+        bg: "#0A192F", card: "#112240", ink: "#F1F5F9", ink2: "#94A3B8",
+        grid: "rgba(241,245,249,0.12)", accent: "#00D4FF", good: "#34D399",
+        series: ["#00D4FF", "#38BDF8", "#818CF8", "#34D399", "#FBBF24", "#F472B6"],
+        neu: ["#64748B", "#475569", "#334155", "#1E293B"],
+        seq: ["#13294B", "#124E78", "#0E7490", "#06B6D4", "#00D4FF"],
+        swatch: "#0A192F", dot: "#00D4FF"
+      },
+      bauhaus: {
+        label: "包豪斯",
+        bg: "#1A1A2E", card: "#242442", ink: "#F8F7F4", ink2: "#A6A6C0",
+        grid: "rgba(248,247,244,0.12)", accent: "#E63946", good: "#2A9D8F",
+        series: ["#E63946", "#457B9D", "#F4A261", "#2A9D8F", "#E9C46A", "#A8DADC"],
+        neu: ["#7C7C99", "#5C5C7A", "#434361", "#2F2F4D"],
+        seq: ["#3D202E", "#6E2635", "#A52C3C", "#E63946", "#FF6B6B"],
+        swatch: "#1A1A2E", dot: "#E63946"
+      },
+      isoCream: {
+        label: "等距奶白",
+        bg: "#FFF8E7", card: "#F5EAD0", ink: "#1F2937", ink2: "#6B7280",
+        grid: "rgba(31,41,55,0.12)", accent: "#FF6B35", good: "#10B981",
+        series: ["#FF6B35", "#3B82F6", "#10B981", "#8B5CF6", "#F59E0B", "#EC4899"],
+        neu: ["#4B5563", "#6B7280", "#9CA3AF", "#D1D5DB"],
+        seq: ["#FFE8DC", "#FFCBB2", "#FFA57A", "#FF6B35", "#CC4B1D"],
+        swatch: "#FFF8E7", dot: "#FF6B35"
+      },
+      appleBlue: {
+        label: "苹果黑蓝（自由换色）",
+        bg: "#000000", card: "#11141C", ink: "#FFFFFF", ink2: "#9CA3AF",
+        grid: "rgba(255,255,255,0.14)", accent: "#0A7BFF", good: "#34D399",
+        series: ["#0A7BFF", "#34D399", "#FBBF24", "#8B5CF6", "#F43F5E", "#38BDF8"],
+        neu: ["#6B7280", "#4B5563", "#374151", "#1F2937"],
+        seq: ["#0A1C3A", "#0D3570", "#0A56B8", "#0A7BFF", "#60A5FA"],
+        swatch: "#000000", dot: "#0A7BFF"
+      }
+    };
+
+    const CHARTS = [
+      { id: "bar", name: "BarChart", cn: "柱状图", cat: "比大小", when: "3–8 个类别比大小，比如 2020–2024 健康险保费逐年对比。", trans: "MorphCut（下划线变 X 轴）", title: "健康险保费逐年上涨", sub: "全国健康险原保费收入（亿元）" },
+      { id: "hbar", name: "HorizontalBar", cn: "横向条形排名", cat: "比大小", when: "5–10 项排名且类别名较长，比如常见重疾平均治疗费用。", trans: "VelocityMatch（左滑切入）", title: "一场大病要花多少钱？", sub: "常见重大疾病平均治疗费用（万元）" },
+      { id: "bullet", name: "Bullet", cn: "子弹图", cat: "比大小", when: "对比「实际值 vs 目标线」，比如政策报销比例 vs 实际报销比例。", trans: "VelocityMatch（平移对比）", title: "政策写的比例，实际报不到", sub: "实际报销比例 vs 政策目标（%）" },
+      { id: "line", name: "LineDraw", cn: "折线描线", cat: "看趋势", when: "单指标随时间演变（12–36 个点），比如惠民保两年参保增长。", trans: "MorphCut（标题线变折线）", title: "惠民保，两年翻了一倍", sub: "某城累计参保人数（万人）" },
+      { id: "area", name: "AreaChart", cn: "面积差距图", cat: "看趋势", when: "展示两条曲线之间「缺口」变化，比如人均医疗费 vs 医保报销。", trans: "VelocityMatch（同向推演）", title: "看病花的钱，医保只管一半", sub: "人均医疗费用 vs 医保人均报销（元）" },
+      { id: "candle", name: "Candlestick", cn: "K 线图", cat: "看趋势", when: "金融/股价一段时间波动（开高低收 + 均线），如某险企半年周 K。", trans: "OcclusionCut（虹膜切入）", title: "某险企股价：半年先跌后涨", sub: "周 K 线走势（元）" },
+      { id: "pie", name: "PieDonut", cn: "甜甜圈图", cat: "拆构成", when: "总量由 2–4 块组成，突出其中一块占比，如 30 万住院费分摊。", trans: "MatchCut（单环匹配成多块）", title: "30 万住院费，谁出了多少？", sub: "职工医保 + 百万医疗险分摊" },
+      { id: "ring", name: "ProgressRing", cn: "环形进度", cat: "拆构成", when: "1–3 个核心百分比达成率，如职工医保 80% vs 居民医保 70%。", trans: "MatchCut（圆环无缝放大）", title: "住院费用，医保能报多少？", sub: "政策范围内报销比例" },
+      { id: "stacked", name: "StackedBar", cn: "堆叠柱状图", cat: "拆构成", when: "既看总数变化、又看内部结构变化，如各季度健康险产品构成。", trans: "VelocityMatch（接 BarChart）", title: "百万医疗，越卖越多", sub: "健康险季度保费构成（亿元）" },
+      { id: "treemap", name: "Treemap", cn: "矩形树图", cat: "拆构成", when: "两层构成占比，如人身险保费拆寿险/健康险/意外险及其子类。", trans: "SharedElement（4 圆点变网格）", title: "人身险的钱，主要花在哪？", sub: "原保费收入两层构成（亿元）" },
+      { id: "waterfall", name: "Waterfall", cn: "瀑布图", cat: "算账流向", when: "从 A 到 B 一步步扣减/相加，如 30 万住院费扣医保、百万医疗剩 1 万。", trans: "SharedElement（30万大数延续）", title: "30 万住院费，最后自己掏 1 万", sub: "逐项报销扣减路径（万元）" },
+      { id: "funnel", name: "Funnel", cn: "漏斗图", cat: "算账流向", when: "总量经多层过滤逐级缩减，如住院费过目录、起付线、免赔额。", trans: "OcclusionCut（色块横扫）", title: "30 万住院费，层层扣减", sub: "职工医保 + 百万医疗险过滤" },
+      { id: "sankey", name: "Sankey", cn: "桑基图", cat: "算账流向", when: "一笔钱先分流再汇合，如费用先分目录内/外再流向医保/商保/自付。", trans: "OcclusionCut（大跨度换章节）", title: "30 万住院费，最后谁来掏？", sub: "资金分流与承担路径（万元）" },
+      { id: "split", name: "ComparisonSplit", cn: "左右对比", cat: "算账流向", when: "同一件事两种方案强反差对比，如「只有医保 vs 医保+百万医疗」。", trans: "SharedElement（金额延续对比）", title: "同一次 30 万住院，结局差很多", sub: "只有医保 vs 医保 + 百万医疗险" },
+      { id: "counter", name: "CounterCard", cn: "大数字翻牌", cat: "大数流程", when: "口播只需观众记住 1–3 个震撼大数字，如「13.3 亿人有医保」。", trans: "SharedElement（数字飞入下镜）", title: "几乎人人都有医保", sub: "全国基本医疗保险核心统计" },
+      { id: "gantt", name: "Gantt", cn: "甘特图", cat: "大数流程", when: "4–8 个流程步骤耗时与重叠，如住院理赔从出院到到账 20 天。", trans: "VelocityMatch（时间轴推进）", title: "一次住院理赔，钱多久到账？", sub: "百万医疗险理赔时间线（天）" },
+      { id: "radar", name: "Radar", cn: "雷达图", cat: "多维分布", when: "2–3 款产品在 5–8 个维度打分对比，如两款百万医疗险条款 PK。", trans: "VelocityMatch（旋转穿切）", title: "两款百万医疗险，差在哪？", sub: "6 项核心条款评分（满分 5 分）" },
+      { id: "heatmap", name: "Heatmap", cn: "热力图", cat: "多维分布", when: "二维矩阵找高发集中区，如不同年龄段 × 12 个月理赔件数分布。", trans: "OcclusionCut（虹膜揭示）", title: "冬天、老人，理赔最集中", sub: "年龄段 × 月份理赔件数热力" },
+      { id: "scatter", name: "ScatterPlot", cn: "散点图", cat: "多维分布", when: "看一个量随另一个量变化（≥20 个点），如年龄与百万医疗保费。", trans: "VelocityMatch（平移推入）", title: "年龄越大，保费涨得越快", sub: "投保年龄 vs 首年保费（元）" },
+      { id: "bubble", name: "Bubble", cn: "气泡图", cat: "多维分布", when: "一图讲清三维指标：保费规模（X）× 赔付率（Y）× 投保人数（面积）。", trans: "MatchCut（圆点锚定放大）", title: "惠民保：卖得便宜，赔得最多", sub: "保费规模 × 赔付率 × 投保人数" }
+    ];
+
+    const CATS = ["全部 (20)", "比大小", "看趋势", "拆构成", "算账流向", "大数流程", "多维分布"];
+
+    let curTheme = "paper";
+    let curCat = "全部 (20)";
+    let curId = "bar";
+    let renderTick = 0;
+
+    function svgHeader(c, t) {
+      return `
+        <rect width="960" height="540" fill="${t.bg}" />
+        <text x="56" y="64" fill="${t.ink}" font-size="30" font-weight="800">${c.title}</text>
+        <text x="56" y="92" fill="${t.ink2}" font-size="15">${c.sub}</text>
+        <rect x="56" y="104" width="54" height="5" fill="${t.accent}" class="anim-right" />
+        <text x="904" y="62" text-anchor="end" fill="${t.accent}" font-size="13" font-weight="600">范例演示 · ${THEMES[curTheme].label}</text>
+      `;
+    }
+
+    function renderChartBody(id, t) {
+      if (id === "bar") {
+        const vals = [8173, 8447, 8653, 9035, 9774];
+        const labs = ["2020", "2021", "2022", "2023", "2024"];
+        return vals.map((v, i) => {
+          const h = (v / 10500) * 290;
+          const x = 130 + i * 150;
+          const hi = i === 4;
+          return `
+            <rect x="${x}" y="${440 - h}" width="84" height="${h}" rx="5" fill="${hi ? t.accent : t.neu[1]}" class="anim-up" style="animation-delay:${i * 70}ms" />
+            <text x="${x + 42}" y="${430 - h}" text-anchor="middle" fill="${hi ? t.accent : t.ink}" font-size="${hi ? 20 : 15}" font-weight="700" class="anim-fade" style="animation-delay:${260 + i * 60}ms">${v}</text>
+            <text x="${x + 42}" y="468" text-anchor="middle" fill="${t.ink2}" font-size="15">${labs[i]}</text>
+          `;
+        }).join("") + `<line x1="90" y1="440" x2="880" y2="440" stroke="${t.ink2}" stroke-opacity="0.4" stroke-width="2" />`;
+      }
+      if (id === "hbar") {
+        const rows = [["重大器官移植", 40], ["恶性肿瘤", 35], ["良性脑肿瘤", 30], ["冠脉搭桥", 20], ["脑中风后遗症", 18], ["急性心梗", 15]];
+        return rows.map(([l, v], i) => {
+          const w = (v / 44) * 560;
+          const y = 148 + i * 54;
+          const hi = i === 0;
+          return `
+            <text x="210" y="${y + 22}" text-anchor="end" fill="${hi ? t.accent : t.ink}" font-size="15" font-weight="${hi ? 700 : 500}">${l}</text>
+            <rect x="230" y="${y}" width="${w}" height="30" rx="4" fill="${hi ? t.accent : t.neu[1]}" class="anim-right" style="animation-delay:${i * 60}ms" />
+            <text x="${242 + w}" y="${y + 22}" fill="${hi ? t.accent : t.ink}" font-size="16" font-weight="700" class="anim-fade" style="animation-delay:${220 + i * 50}ms">${v}万</text>
+          `;
+        }).join("");
+      }
+      if (id === "bullet") {
+        const rows = [["职工 · 一级医院", 82, 90], ["职工 · 三级医院", 68, 80], ["居民 · 一级医院", 72, 80], ["居民 · 三级医院", 52, 70]];
+        return rows.map(([l, a, tg], i) => {
+          const y = 158 + i * 78;
+          const hi = i === 3;
+          return `
+            <text x="235" y="${y + 28}" text-anchor="end" fill="${hi ? t.accent : t.ink}" font-size="15" font-weight="${hi ? 700 : 500}">${l}</text>
+            <rect x="255" y="${y}" width="580" height="44" rx="4" fill="${t.card}" />
+            <rect x="255" y="${y}" width="406" height="44" rx="4" fill="${t.grid}" />
+            <rect x="255" y="${y + 12}" width="${a * 5.8}" height="20" rx="3" fill="${hi ? t.accent : t.neu[0]}" class="anim-right" style="animation-delay:${i * 70}ms" />
+            <line x1="${255 + tg * 5.8}" y1="${y - 4}" x2="${255 + tg * 5.8}" y2="${y + 48}" stroke="${t.ink}" stroke-width="3" />
+            <text x="${268 + a * 5.8}" y="${y + 27}" fill="${hi ? t.accent : t.ink}" font-size="15" font-weight="700">${a}%</text>
+          `;
+        }).join("");
+      }
+      if (id === "line") {
+        const pts = [[100,400],[180,388],[260,376],[340,362],[420,310],[500,265],[580,248],[660,238],[740,192],[830,152]];
+        const d = pts.map((p,i)=>`${i?"L":"M"}${p[0]},${p[1]}`).join(" ");
+        return `
+          <path d="${d} L830,440 L100,440 Z" fill="${t.accent}" fill-opacity="0.16" class="anim-fade" style="animation-delay:200ms" />
+          <path d="${d}" fill="none" stroke="${t.accent}" stroke-width="4" stroke-linecap="round" class="anim-line" style="--len:1100" />
+          <circle cx="830" cy="152" r="7" fill="${t.accent}" class="anim-pop" style="animation-delay:650ms" />
+          <text x="830" y="136" text-anchor="middle" fill="${t.accent}" font-size="18" font-weight="800">386万人</text>
+          <line x1="90" y1="440" x2="860" y2="440" stroke="${t.ink2}" stroke-opacity="0.4" stroke-width="2" />
+        `;
+      }
+      if (id === "area") {
+        const top = [[110,360],[230,335],[350,305],[470,275],[590,235],[710,195],[820,160]];
+        const bot = [[110,405],[230,392],[350,378],[470,362],[590,342],[710,322],[820,305]];
+        const dTop = top.map((p,i)=>`${i?"L":"M"}${p[0]},${p[1]}`).join(" ");
+        const dBot = bot.map((p,i)=>`${i?"L":"M"}${p[0]},${p[1]}`).join(" ");
+        const gap = dTop + " " + bot.slice().reverse().map(p=>`L${p[0]},${p[1]}`).join(" ") + " Z";
+        return `
+          <path d="${gap}" fill="${t.accent}" fill-opacity="0.24" class="anim-fade" style="animation-delay:320ms" />
+          <path d="${dBot} L820,440 L110,440 Z" fill="${t.series[1]}" fill-opacity="0.18" class="anim-fade" />
+          <path d="${dTop}" fill="none" stroke="${t.ink}" stroke-width="3.5" class="anim-line" style="--len:1000" />
+          <path d="${dBot}" fill="none" stroke="${t.series[1]}" stroke-width="3.5" class="anim-line" style="--len:1000" />
+          <text x="832" y="236" fill="${t.accent}" font-size="16" font-weight="800">自付缺口 2200元</text>
+        `;
+      }
+      if (id === "candle") {
+        const ks = [[42,41,42.5,40.5],[41,39.4,41.6,39],[39.4,36.2,40,35],[36.2,35.1,37,34.6],[35.1,36.6,37.2,34.8],[36.6,38.2,38.8,36.1],[38.2,40.9,41.8,37.8],[40.9,42.3,42.6,40.2]];
+        const y = v => 440 - ((v - 33) / 11) * 280;
+        return ks.map(([o,c,h,l],i)=>{
+          const x = 140 + i * 95;
+          const up = c >= o;
+          const col = up ? t.accent : t.good;
+          return `
+            <line x1="${x}" y1="${y(h)}" x2="${x}" y2="${y(l)}" stroke="${col}" stroke-width="3" class="anim-fade" style="animation-delay:${i*60}ms" />
+            <rect x="${x-18}" y="${Math.min(y(o),y(c))}" width="36" height="${Math.max(8,Math.abs(y(o)-y(c)))}" rx="2" fill="${col}" class="anim-pop" style="animation-delay:${i*60}ms" />
+          `;
+        }).join("") + `<line x1="90" y1="440" x2="880" y2="440" stroke="${t.ink2}" stroke-opacity="0.35" stroke-width="2" />`;
+      }
+      if (id === "pie") {
+        const C = 2 * Math.PI * 115;
+        return `
+          <circle cx="340" cy="305" r="115" fill="none" stroke="${t.series[1]}" stroke-width="46" stroke-dasharray="${C*0.49} ${C}" transform="rotate(-90 340 305)" class="anim-line" style="--len:${C}" />
+          <circle cx="340" cy="305" r="115" fill="none" stroke="${t.series[3]}" stroke-width="46" stroke-dasharray="${C*0.46} ${C}" stroke-dashoffset="${-C*0.5}" transform="rotate(-90 340 305)" class="anim-fade" style="animation-delay:200ms" />
+          <circle cx="340" cy="305" r="115" fill="none" stroke="${t.accent}" stroke-width="52" stroke-dasharray="${C*0.04} ${C}" stroke-dashoffset="${-C*0.96}" transform="rotate(-90 340 305)" class="anim-fade" style="animation-delay:400ms" />
+          <text x="340" y="298" text-anchor="middle" fill="${t.ink2}" font-size="14">个人只需自付</text>
+          <text x="340" y="336" text-anchor="middle" fill="${t.accent}" font-size="34" font-weight="800">1 万元</text>
+          <g font-size="16">
+            <rect x="560" y="220" width="16" height="16" rx="3" fill="${t.series[1]}" /><text x="588" y="234" fill="${t.ink}">医保统筹 · 14.63万 (48.8%)</text>
+            <rect x="560" y="275" width="16" height="16" rx="3" fill="${t.series[3]}" /><text x="588" y="289" fill="${t.ink}">百万医疗 · 14.37万 (47.9%)</text>
+            <rect x="560" y="330" width="16" height="16" rx="3" fill="${t.accent}" /><text x="588" y="344" fill="${t.accent}" font-weight="700">个人自付 · 1.00万 (3.3%)</text>
+          </g>
+        `;
+      }
+      if (id === "ring") {
+        const C = 2 * Math.PI * 95;
+        return [
+          { cx: 310, val: 80, label: "职工医保", col: t.accent },
+          { cx: 650, val: 70, label: "居民医保", col: t.neu[0] }
+        ].map((r,i)=>`
+          <circle cx="${r.cx}" cy="305" r="95" fill="none" stroke="${t.grid}" stroke-width="24" />
+          <circle cx="${r.cx}" cy="305" r="95" fill="none" stroke="${r.col}" stroke-width="24" stroke-linecap="round" stroke-dasharray="${C*(r.val/100)} ${C}" transform="rotate(-90 ${r.cx} 305)" class="anim-line" style="--len:${C}" />
+          <text x="${r.cx}" y="314" text-anchor="middle" fill="${r.col}" font-size="40" font-weight="800">${r.val}%</text>
+          <text x="${r.cx}" y="440" text-anchor="middle" fill="${t.ink}" font-size="18" font-weight="600">${r.label}</text>
+        `).join("");
+      }
+      if (id === "stacked") {
+        const qs = [["一季度",[120,180,40]],["二季度",[135,170,35]],["三季度",[150,165,30]],["四季度",[170,160,28]]];
+        return qs.map(([l,vs],i)=>{
+          const x = 165 + i * 175;
+          let y = 440;
+          return vs.map((v,si)=>{
+            const h = v * 0.72;
+            y -= h;
+            return `<rect x="${x}" y="${y}" width="88" height="${h-2}" fill="${si===0?t.accent:t.series[si]}" class="anim-up" style="animation-delay:${i*60+si*90}ms" />`;
+          }).join("") + `<text x="${x+44}" y="468" text-anchor="middle" fill="${t.ink2}" font-size="15">${l}</text>`;
+        }).join("");
+      }
+      if (id === "treemap") {
+        const rects = [
+          [70,145,480,310,t.neu[1],"寿险 · 34,000亿"],
+          [558,145,330,220,t.accent,"健康险 · 9,774亿（重点）"],
+          [558,373,330,82,t.neu[2],"意外险 · 520亿"]
+        ];
+        return rects.map(([x,y,w,h,c,l],i)=>`
+          <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${c}" class="anim-pop" style="animation-delay:${i*90}ms" />
+          <text x="${x+18}" y="${y+36}" fill="#FFFFFF" font-size="18" font-weight="700">${l}</text>
+        `).join("");
+      }
+      if (id === "waterfall") {
+        const bars = [
+          ["住院总费用", 0, 30, t.neu[0], "30万"],
+          ["医保报销", 15.37, 30, t.good, "-14.63万"],
+          ["医保后剩余", 0, 15.37, t.neu[2], "15.37万"],
+          ["百万医疗", 1, 15.37, t.good, "-14.37万"],
+          ["个人自付", 0, 1, t.accent, "1万"]
+        ];
+        const y = v => 440 - (v / 32) * 280;
+        return bars.map(([l,a,b,c,txt],i)=>{
+          const x = 115 + i * 155;
+          const top = y(b), h = Math.max(10, y(a) - y(b));
+          return `
+            <rect x="${x}" y="${top}" width="84" height="${h}" rx="4" fill="${c}" class="anim-up" style="animation-delay:${i*90}ms" />
+            <text x="${x+42}" y="${top-10}" text-anchor="middle" fill="${c===t.accent?t.accent:t.ink}" font-size="16" font-weight="700">${txt}</text>
+            <text x="${x+42}" y="468" text-anchor="middle" fill="${t.ink2}" font-size="14">${l}</text>
+          `;
+        }).join("") + `<line x1="80" y1="440" x2="880" y2="440" stroke="${t.ink2}" stroke-opacity="0.4" />`;
+      }
+      if (id === "funnel") {
+        const layers = [["住院总费用 30万", 560], ["医保目录内 21万", 450], ["医保报销后 15.37万", 340], ["百万医疗后自付 1万", 190]];
+        return layers.map(([l,w],i)=>{
+          const y = 155 + i * 74;
+          const hi = i === 3;
+          return `
+            <rect x="${480-w/2}" y="${y}" width="${w}" height="56" rx="6" fill="${hi?t.accent:t.neu[1]}" class="anim-pop" style="animation-delay:${i*90}ms" />
+            <text x="480" y="${y+34}" text-anchor="middle" fill="#FFFFFF" font-size="16" font-weight="700">${l}</text>
+          `;
+        }).join("");
+      }
+      if (id === "sankey") {
+        return `
+          <rect x="90" y="160" width="22" height="270" rx="3" fill="${t.ink}" />
+          <rect x="460" y="160" width="22" height="190" rx="3" fill="${t.neu[1]}" />
+          <rect x="460" y="368" width="22" height="62" rx="3" fill="${t.neu[2]}" />
+          <rect x="830" y="160" width="22" height="130" rx="3" fill="${t.series[1]}" />
+          <rect x="830" y="302" width="22" height="106" rx="3" fill="${t.series[3]}" />
+          <rect x="830" y="418" width="22" height="18" rx="3" fill="${t.accent}" />
+          <path d="M112,250 C280,250 280,250 460,250" stroke="${t.neu[1]}" stroke-width="110" stroke-opacity="0.28" fill="none" class="anim-fade" />
+          <path d="M112,395 C280,395 280,395 460,398" stroke="${t.neu[2]}" stroke-width="50" stroke-opacity="0.28" fill="none" class="anim-fade" />
+          <path d="M482,220 C650,220 650,220 830,220" stroke="${t.series[1]}" stroke-width="85" stroke-opacity="0.35" fill="none" class="anim-fade" style="animation-delay:180ms" />
+          <path d="M482,340 C650,340 650,350 830,355" stroke="${t.series[3]}" stroke-width="72" stroke-opacity="0.35" fill="none" class="anim-fade" style="animation-delay:260ms" />
+          <path d="M482,348 C650,348 650,426 830,426" stroke="${t.accent}" stroke-width="14" stroke-opacity="0.85" fill="none" class="anim-line" style="--len:500" />
+          <text x="122" y="152" fill="${t.ink}" font-size="14" font-weight="700">总费用 30万</text>
+          <text x="820" y="432" text-anchor="end" fill="${t.accent}" font-size="16" font-weight="800">个人自付 1万</text>
+        `;
+      }
+      if (id === "split") {
+        return `
+          <line x1="480" y1="140" x2="480" y2="465" stroke="${t.ink}" stroke-width="3" stroke-dasharray="8 6" />
+          <text x="255" y="195" text-anchor="middle" fill="${t.ink}" font-size="22" font-weight="700">只有医保</text>
+          <text x="255" y="295" text-anchor="middle" fill="${t.accent}" font-size="62" font-weight="900" class="anim-pop">15.4万</text>
+          <rect x="100" y="360" width="155" height="32" fill="${t.series[1]}" class="anim-right" />
+          <rect x="258" y="360" width="152" height="32" fill="${t.accent}" class="anim-right" style="animation-delay:120ms" />
+          <text x="705" y="195" text-anchor="middle" fill="${t.ink}" font-size="22" font-weight="700">医保 + 百万医疗</text>
+          <text x="705" y="295" text-anchor="middle" fill="${t.good}" font-size="62" font-weight="900" class="anim-pop" style="animation-delay:160ms">1 万</text>
+          <rect x="550" y="360" width="150" height="32" fill="${t.series[1]}" class="anim-right" style="animation-delay:160ms" />
+          <rect x="702" y="360" width="144" height="32" fill="${t.series[3]}" class="anim-right" style="animation-delay:240ms" />
+          <rect x="848" y="360" width="12" height="32" fill="${t.accent}" class="anim-right" style="animation-delay:320ms" />
+        `;
+      }
+      if (id === "counter") {
+        const cards = [["参保人数","13.3亿人","覆盖全国约 95%",true],["参保率","95%","连续多年稳定",false],["基金年支出","2.8万亿","统筹 + 个人账户",false]];
+        return cards.map(([l,v,n,hi],i)=>{
+          const x = 75 + i * 280;
+          return `
+            <rect x="${x}" y="175" width="250" height="250" rx="10" fill="${t.card}" stroke="${hi?t.accent:t.ink2}" stroke-width="${hi?3:1.5}" class="anim-pop" style="animation-delay:${i*90}ms" />
+            <text x="${x+125}" y="228" text-anchor="middle" fill="${t.ink2}" font-size="16">${l}</text>
+            <text x="${x+125}" y="315" text-anchor="middle" fill="${hi?t.accent:t.ink}" font-size="44" font-weight="900">${v}</text>
+            <text x="${x+125}" y="375" text-anchor="middle" fill="${t.ink2}" font-size="14">${n}</text>
+          `;
+        }).join("");
+      }
+      if (id === "gantt") {
+        const tasks = [["住院治疗",0,7],["整理材料",7,10],["线上报案",10,11],["保险审核",11,19],["赔付到账",20,21]];
+        return tasks.map(([l,s,e],i)=>{
+          const y = 160 + i * 58;
+          const x = 230 + s * 28;
+          const w = Math.max(24, (e - s) * 28);
+          const hi = i === 4;
+          return `
+            <text x="210" y="${y+22}" text-anchor="end" fill="${hi?t.accent:t.ink}" font-size="15" font-weight="${hi?700:500}">${l}</text>
+            <rect x="${x}" y="${y}" width="${w}" height="30" rx="5" fill="${hi?t.accent:t.neu[1]}" class="anim-right" style="animation-delay:${i*90}ms" />
+          `;
+        }).join("") + `<line x1="230" y1="460" x2="860" y2="460" stroke="${t.ink2}" stroke-opacity="0.4" />`;
+      }
+      if (id === "radar") {
+        const cx = 480, cy = 310, R = 140;
+        const pt = (i, r) => [cx + r * Math.sin(i * Math.PI / 3), cy - r * Math.cos(i * Math.PI / 3)];
+        const poly = vals => vals.map((v,i)=>pt(i, (v/5)*R).join(",")).join(" ");
+        const web = [1,2,3,4,5].map(lv=>`<polygon points="${poly([lv,lv,lv,lv,lv,lv])}" fill="none" stroke="${t.grid}" stroke-width="1.5" />`).join("");
+        const labs = ["保证续保","免赔额","外购药","质子重离子","增值服务","价格友好"].map((l,i)=>{
+          const [x,y]=pt(i,R+26); return `<text x="${x}" y="${y+5}" text-anchor="middle" fill="${t.ink2}" font-size="14">${l}</text>`;
+        }).join("");
+        return web + labs + `
+          <polygon points="${poly([2,3,3,4,4,5])}" fill="${t.series[1]}" fill-opacity="0.2" stroke="${t.series[1]}" stroke-width="2.5" class="anim-pop" />
+          <polygon points="${poly([5,4,4,5,3,3])}" fill="${t.accent}" fill-opacity="0.28" stroke="${t.accent}" stroke-width="3" class="anim-pop" style="animation-delay:160ms" />
+        `;
+      }
+      if (id === "heatmap") {
+        const rows = ["0-17岁","18-30岁","31-45岁","46-60岁","60岁+"];
+        let out = "";
+        for (let r = 0; r < 5; r++) {
+          out += `<text x="155" y="${182+r*56}" text-anchor="end" fill="${t.ink2}" font-size="14">${rows[r]}</text>`;
+          for (let c = 0; c < 12; c++) {
+            const season = (c <= 1 || c >= 10) ? 2 : 0;
+            const idx = Math.min(4, Math.floor((r + season) * 0.75));
+            const max = r === 4 && c === 11;
+            out += `<rect x="${175+c*56}" y="${152+r*56}" width="50" height="48" rx="4" fill="${t.seq[idx]}" stroke="${max?t.ink:"none"}" stroke-width="${max?3:0}" class="anim-fade" style="animation-delay:${(r+c)*25}ms" />`;
+          }
+        }
+        return out;
+      }
+      if (id === "scatter") {
+        const pts = [[120,380],[170,395],[220,415],[270,400],[320,385],[370,375],[420,360],[470,340],[520,315],[570,290],[620,260],[670,235],[720,205],[780,175],[830,145]];
+        const d = pts.map((p,i)=>`${i?"L":"M"}${p[0]},${p[1]}`).join(" ");
+        return pts.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="8" fill="${t.neu[0]}" fill-opacity="0.8" class="anim-pop" style="animation-delay:${i*35}ms" />`).join("")
+          + `<path d="${d}" fill="none" stroke="${t.accent}" stroke-width="3.5" class="anim-line" style="--len:1000" />`
+          + `<line x1="95" y1="440" x2="860" y2="440" stroke="${t.ink2}" stroke-opacity="0.4" />`;
+      }
+      if (id === "bubble") {
+        const bs = [[240,195,54,t.accent,"惠民保（高赔付）"],[460,295,62,t.neu[1],"百万医疗"],[730,365,48,t.neu[2],"重疾险"],[370,335,74,t.neu[2],"意外险"]];
+        return bs.map(([x,y,r,c,l],i)=>`
+          <circle cx="${x}" cy="${y}" r="${r}" fill="${c}" fill-opacity="0.82" class="anim-pop" style="animation-delay:${i*90}ms" />
+          <text x="${x}" y="${y+5}" text-anchor="middle" fill="#FFFFFF" font-size="14" font-weight="700">${l}</text>
+        `).join("") + `<line x1="95" y1="445" x2="865" y2="445" stroke="${t.ink2}" stroke-opacity="0.4" />`;
+      }
+      return "";
+    }
+
+    function buildSnippet(c) {
+      const th = THEMES[curTheme];
+      return `<${c.name}\n  transparent={false}\n  theme={{ palette: { primary: "${th.bg}", secondary: "${th.ink}", accent: "${th.accent}" } }}\n  title="${c.title}"\n  sample={false}\n  source="替换为核实出处"\n/>`;
+    }
+
+    function render() {
+      // Theme buttons
+      document.getElementById("theme-bar").innerHTML = Object.entries(THEMES).map(([k, v]) => `
+        <button data-theme="${k}" class="px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 border transition cursor-pointer ${k === curTheme ? "border-[var(--primary)] bg-[var(--card)] text-[var(--foreground)]" : "border-[var(--card-border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"}">
+          <span class="w-3 h-3 rounded-full border border-black/20 inline-block" style="background:${v.swatch}; box-shadow: inset 0 0 0 3px ${v.dot};"></span>
+          ${v.label}
+        </button>
+      `).join("");
+
+      // Cat buttons
+      document.getElementById("cat-bar").innerHTML = CATS.map(cat => `
+        <button data-cat="${cat}" class="px-2 py-0.5 rounded text-xs transition cursor-pointer ${cat === curCat ? "bg-[var(--primary)] text-[var(--primary-foreground)] font-medium" : "bg-[var(--card)] text-[var(--muted-foreground)] border border-[var(--card-border)]"}">
+          ${cat}
+        </button>
+      `).join("");
+
+      // Grid
+      const list = curCat.startsWith("全部") ? CHARTS : CHARTS.filter(c => c.cat === curCat);
+      if (!list.some(c => c.id === curId)) curId = list[0].id;
+      document.getElementById("chart-grid").innerHTML = list.map(c => `
+        <button data-id="${c.id}" class="text-left px-2.5 py-1.5 rounded-lg border text-xs transition cursor-pointer ${c.id === curId ? "border-[var(--primary)] bg-[var(--card)] text-[var(--foreground)] font-semibold" : "border-[var(--card-border)] bg-transparent text-[var(--muted-foreground)] hover:border-[var(--foreground)]"}">
+          <div class="truncate">${c.cn}</div>
+          <div class="font-mono text-[11px] opacity-70 truncate">${c.name}</div>
+        </button>
+      `).join("");
+
+      // Stage
+      const c = CHARTS.find(x => x.id === curId);
+      const t = THEMES[curTheme];
+      renderTick++;
+      document.getElementById("stage").innerHTML = `
+        <svg key="${renderTick}" viewBox="0 0 960 540" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg">
+          ${svgHeader(c, t)}
+          ${renderChartBody(c.id, t)}
+        </svg>
+      `;
+
+      document.getElementById("meta-comp").textContent = `<${c.name} />`;
+      document.getElementById("meta-cat").textContent = c.cat;
+      document.getElementById("meta-trans").textContent = "推荐转场：" + c.trans;
+      document.getElementById("meta-when").textContent = "适用场景：" + c.when;
+      document.getElementById("meta-code").textContent = buildSnippet(c);
+
+      document.querySelectorAll("[data-theme]").forEach(el => el.onclick = () => { curTheme = el.dataset.theme; render(); });
+      document.querySelectorAll("[data-cat]").forEach(el => el.onclick = () => { curCat = el.dataset.cat; render(); });
+      document.querySelectorAll("[data-id]").forEach(el => el.onclick = () => { curId = el.dataset.id; render(); });
+    }
+
+    document.getElementById("replay-btn").onclick = () => render();
+    document.getElementById("copy-btn").onclick = async () => {
+      const code = document.getElementById("meta-code").textContent;
+      try {
+        await navigator.clipboard.writeText(code);
+        const btn = document.getElementById("copy-btn");
+        btn.textContent = "已复制 ✓";
+        setTimeout(() => (btn.textContent = "复制调用代码"), 1200);
+      } catch {}
+    };
+
+    render();
+  </script>
+</body>
+</html>

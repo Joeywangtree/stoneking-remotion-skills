@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://cdn.tailwindcss.com"></script>
+<style>:root{--background:#0b0f17;--card:#121826;--card-border:#232c3d;--foreground:#f3f4f6;--muted-foreground:#9ca3af;--primary:#0a7bff;--primary-foreground:#ffffff;--secondary:#1f2937;--secondary-foreground:#e5e7eb;--code-foreground:#93c5fd;}body{max-width:1040px;margin:0 auto;padding:16px;background:var(--background)!important;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif;}</style>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="py-2 space-y-3 min-w-0">
+    <!-- 顶部控制：强调色 + Debug 开关 + 播放速率 -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)] text-xs">
+      <div class="flex flex-wrap items-center gap-1.5" id="accent-bar"></div>
+      <div class="flex items-center gap-2">
+        <label class="flex items-center gap-1.5 cursor-pointer select-none text-[var(--muted-foreground)]">
+          <input id="debug-toggle" type="checkbox" class="accent-[var(--primary)]" />
+          <span>Debug 辅助框</span>
+        </label>
+        <button id="slow-btn" class="px-2 py-1 rounded border border-[var(--card-border)] bg-[var(--card)] cursor-pointer">
+          1.0x
+        </button>
+      </div>
+    </div>
+
+    <!-- 5 大模式 × 2 变体 = 10 个场景选择器 -->
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5" id="demo-grid"></div>
+
+    <!-- 16:9 逐帧演播舞台 -->
+    <div class="rounded-xl overflow-hidden border border-[var(--card-border)] bg-[var(--card)]">
+      <div class="relative w-full select-none" style="aspect-ratio: 16 / 9;">
+        <svg id="stage" viewBox="0 0 960 540" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+
+      <!-- 时间轴与逐帧步进条 -->
+      <div class="px-3 py-2.5 border-t border-[var(--card-border)] bg-[var(--background)] space-y-2 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button id="play-btn" class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">
+              ⏸ 暂停
+            </button>
+            <button id="prev-btn" class="px-2 py-1 rounded border border-[var(--card-border)] bg-[var(--card)] cursor-pointer" title="上一帧">
+              ◀ -1f
+            </button>
+            <button id="cut-btn" class="px-2 py-1 rounded border border-[var(--card-border)] bg-[var(--card)] font-mono cursor-pointer text-[var(--primary)]" title="跳到切点">
+              跳到 CUT=45
+            </button>
+            <button id="next-btn" class="px-2 py-1 rounded border border-[var(--card-border)] bg-[var(--card)] cursor-pointer" title="下一帧">
+              +1f ▶
+            </button>
+          </div>
+          <div class="flex items-center gap-2 font-mono">
+            <span id="frame-readout" class="text-[var(--foreground)] font-semibold">f = 00 / 90</span>
+            <span id="phase-badge" class="px-2 py-0.5 rounded font-bold">BEFORE</span>
+          </div>
+        </div>
+
+        <div class="relative flex items-center">
+          <input id="scrubber" type="range" min="0" max="90" step="1" value="0" class="w-full accent-[var(--primary)] cursor-pointer" />
+          <div class="pointer-events-none absolute top-1/2 -translate-y-1/2 w-0.5 h-4 bg-red-500" style="left: 50%;" title="CUT = 45"></div>
+        </div>
+      </div>
+
+      <!-- 场景拆解 + 四维自检 + Remotion 调用代码 -->
+      <div class="p-3 space-y-2.5 border-t border-[var(--card-border)] text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="meta-title" class="font-semibold text-sm text-[var(--foreground)]"></span>
+            <span id="meta-comp" class="font-mono px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)]"></span>
+          </div>
+          <button id="copy-btn" class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">
+            复制调用代码
+          </button>
+        </div>
+        <p id="meta-desc" class="text-[var(--muted-foreground)] leading-relaxed"></p>
+        <div class="flex flex-wrap gap-1.5" id="checks-bar"></div>
+        <pre id="meta-code" class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--card-border)] overflow-x-auto font-mono text-xs text-[var(--code-foreground)] leading-relaxed"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const CUT = 45;
+    const TOTAL = 90;
+
+    const ACCENTS = [
+      { id: "apple", label: "苹果电光蓝", color: "#0A7BFF", darkBg: "#0A3D8F" },
+      { id: "bauhaus", label: "包豪斯红", color: "#E63946", darkBg: "#5C1320" },
+      { id: "tech", label: "科技亮青", color: "#00C2E8", darkBg: "#0A2E4D" },
+      { id: "iso", label: "等距暖橙", color: "#FF6B35", darkBg: "#5C220F" }
+    ];
+
+    const DEMOS = [
+      {
+        id: "01A", mode: "01 匹配剪辑", sub: "FOCUS 字母 O → 全屏圆", comp: "<MatchCut />",
+        desc: "切点前 F/CUS 渐隐，蓝色圆点 O 原位不动；f=45 瞬间切白底并用同一圆心与半径极速扩张铺满全屏，自然浮现新含义。",
+        checks: ["位置 ✓ 同圆心", "尺度 ✓ 切点同径", "方向 ✓ 中心扩张", "速度 ✓ 先稳后爆"],
+        code: (c) => `<MatchCut\n  cutFrame={45}\n  fromBox={{ x: 480, y: 270, width: 58, height: 58, borderRadius: 999 }}\n  matchBox={{ x: 480, y: 270, width: 58, height: 58, borderRadius: 999 }}\n  toBox={{ x: 480, y: 270, width: 1200, height: 1200, borderRadius: 999 }}\n  beforeBg="#000000" afterBg="#FFFFFF"\n  renderBeforeAnchor={({ style }) => <div style={{ ...style, background: "${c}" }} />}\n  renderAfterAnchor={({ style }) => <div style={{ ...style, background: "${c}" }} />}\n/>`
+      },
+      {
+        id: "01B", mode: "01 匹配剪辑", sub: "蓝框 → Matched Card", comp: "<MatchCut />",
+        desc: "切点前 01 文案退场，右侧蓝框收敛到左侧目标位 matchBox；f=45 硬切白底，同位置同尺寸的卡片无缝接管并展开右侧标题。",
+        checks: ["位置 ✓ 对齐 matchBox", "尺度 ✓ 宽高圆角一致", "方向 ✓ 平滑收敛", "速度 ✓ 切点稳接"],
+        code: (c) => `<MatchCut\n  cutFrame={45}\n  fromBox={{ x: 645, y: 270, width: 165, height: 210, borderRadius: 22 }}\n  matchBox={{ x: 285, y: 270, width: 150, height: 195, borderRadius: 20 }}\n  beforeBg="#000000" afterBg="#F7F9FC"\n  renderBeforeAnchor={({ style }) => <div style={{ ...style, background: "${c}" }} />}\n  renderAfterAnchor={({ style }) => <MatchedCard style={style} color="${c}" />}\n/>`
+      },
+      {
+        id: "02A", mode: "02 共享元素", sub: "FAST 跨切点左移", comp: "<SharedElementTransition />",
+        desc: "重点不是淡入淡出！FAST 作为父级常驻元素全程 opacity=1，跨过 f=45 从居中左移并切换深色背景，右侧滑出 WITHOUT LIMITS.",
+        checks: ["位置 ✓ 连续位移", "尺度 ✓ 字号微缩", "方向 ✓ 向左平移", "速度 ✓ 无回弹弹簧"],
+        code: (_, d) => `<SharedElementTransition\n  cutFrame={45}\n  beforeBg="#000000" afterBg="${d}"\n  items={[{\n    id: "fast",\n    from: { x: 480, y: 280, width: 280, height: 90 },\n    to: { x: 295, y: 270, width: 220, height: 76 },\n    render: ({ style }) => <div style={style}>FAST</div>,\n  }]}\n/>`
+      },
+      {
+        id: "02B", mode: "02 共享元素", sub: "4 彩圆点 → UI 网格", comp: "<SharedElementTransition />",
+        desc: "4 枚彩色圆点永不卸载，跨越切点扩距放大同时 borderRadius 从圆过渡到圆角卡片，直接长出 A/B/C/D 网格与说明文案。",
+        checks: ["位置 ✓ 4 节点同步扩距", "尺度 ✓ 圆点→卡片", "方向 ✓ 四角外扩", "速度 ✓ 错峰弹簧"],
+        code: () => `<SharedElementTransition\n  cutFrame={45}\n  beforeBg="#000000" afterBg="#F7F9FC"\n  items={dots.map((d, i) => ({\n    id: d.id, delayFrames: i * 2,\n    from: { x: d.fx, y: d.fy, width: 34, height: 34, borderRadius: 999 },\n    to: { x: d.tx, y: d.ty, width: 120, height: 110, borderRadius: 18 },\n    render: ({ style }) => <div style={{ ...style, background: d.color }}>{d.id}</div>,\n  }))}\n/>`
+      },
+      {
+        id: "03A", mode: "03 形态变换", sub: "GO 圆点 → App 图标", comp: "<MorphCut />",
+        desc: "字母 G 退场后，蓝色圆点 O 居中放大；跨切点连续形变为圆角方形图标，切点后 detailProgress 驱动内部白色圆环与下方标签浮现。",
+        checks: ["位置 ✓ 居中锚定", "尺度 ✓ 连续放大", "方向 ✓ 圆→圆角方", "速度 ✓ 三拍节奏"],
+        code: (c) => `<MorphCut\n  cutFrame={45}\n  fromShape={{ x: 522, y: 270, width: 58, height: 58, borderRadius: 999 }}\n  toShape={{ x: 480, y: 245, width: 130, height: 130, borderRadius: 30 }}\n  renderMorphObject={({ style, detailProgress }) => (\n    <AppIcon style={{ ...style, background: "${c}" }} ringOpacity={detailProgress} />\n  )}\n/>`
+      },
+      {
+        id: "03B", mode: "03 形态变换", sub: "下划线 → 柱状图 X 轴", comp: "<MorphCut />",
+        desc: "THINK IN LINES 底部蓝色短下划线横向拉伸并下沉到底部基线；切白底后直接成为柱状图 X 轴，5 根数据柱依次向上生长。",
+        checks: ["位置 ✓ 下沉成基线", "尺度 ✓ 140→700px 拉长", "方向 ✓ 水平延展", "速度 ✓ 先变轴后长柱"],
+        code: (c) => `<MorphCut\n  cutFrame={45}\n  fromShape={{ x: 480, y: 335, width: 140, height: 5, borderRadius: 3 }}\n  toShape={{ x: 480, y: 415, width: 700, height: 5, borderRadius: 3 }}\n  renderMorphObject={({ style }) => <div style={{ ...style, background: "${c}" }} />}\n  renderAfter={() => <BarChart transparent {...data} />}\n/>`
+      },
+      {
+        id: "04A", mode: "04 速度匹配", sub: "← MOVE → 卡片滑入", comp: "<VelocityMatch />",
+        desc: "把运动最快的位置卡在 f=45！前段 Ease-In 加速向左甩出，后段 Ease-Out 同方向、导数配平后的等速滑入刹停，消除翻页顿挫。",
+        checks: ["位置 ✓ 连续穿过视野", "尺度 ✓ 保持稳定", "方向 ✓ 同向左移", "速度 ✓ 切点导数相等"],
+        code: () => `<VelocityMatch\n  cutFrame={45}\n  mode="translate" direction="left"\n  beforeDuration={12} afterDuration={18} beforeDistance={380}\n  motionBlurPx={2.5}\n  renderBefore={({ motionStyle }) => <div style={motionStyle}>← MOVE</div>}\n  renderAfter={({ motionStyle }) => <CardsRow style={motionStyle} />}\n/>`
+      },
+      {
+        id: "04B", mode: "04 速度匹配", sub: "十字 + 旋转穿切蓝底", comp: "<VelocityMatch />",
+        desc: "黑底白色十字顺时针加速旋转至 45°（角速度峰值恰好在 f=45）；瞬间切蓝底并承接角度继续转满 90° 减速回正，四角浮现关键词。",
+        checks: ["位置 ✓ 中心定轴", "尺度 ✓ 十字等大", "方向 ✓ 同向顺时针", "速度 ✓ 45° 峰值穿切"],
+        code: (c) => `<VelocityMatch\n  cutFrame={45}\n  mode="rotate" rotateDirection={1}\n  beforeDuration={14} afterDuration={18} beforeDistance={45} afterDistance={45}\n  beforeBg="#000000" afterBg="${c}"\n  renderBefore={({ motionStyle }) => <PlusIcon style={motionStyle} />}\n  renderAfter={({ motionStyle }) => <PlusIcon style={motionStyle} />}\n/>`
+      },
+      {
+        id: "05A", mode: "05 遮挡剪辑", sub: "蓝椭圆横扫 → REVEAL", comp: "<OcclusionCut />",
+        desc: "前后两幕毫无共同元素时的王牌！左侧蓝圆膨胀横扫覆盖全屏，在 f=45 全遮挡瞬间底图由黑切白，色块滑出揭示 REVEAL THE IDEA.",
+        checks: ["位置 ✓ 遮罩扫过中线", "尺度 ✓ 覆盖 100% 画面", "方向 ✓ 从左向右横扫", "速度 ✓ 先快后缓滑出"],
+        code: (c) => `<OcclusionCut\n  cutFrame={45}\n  variant="wipe" direction="right"\n  maskColor="${c}" coverFrames={14} revealFrames={14}\n  beforeBg="#000000" afterBg="#FFFFFF"\n  renderBefore={() => <HideTheCut />}\n  renderAfter={() => <RevealTheIdea />}\n/>`
+      },
+      {
+        id: "05B", mode: "05 遮挡剪辑", sub: "虹膜蓝圆 → NEW SCENE", comp: "<OcclusionCut />",
+        desc: "中心蓝圆高速虹膜扩张吞噬 16:9 画布；开启 holdMaskAsAfterBg 后蓝圆本身直接成为下一幕纯蓝底色，居中浮现 NEW SCENE.",
+        checks: ["位置 ✓ 画面正中心", "尺度 ✓ 32→1150px 满屏", "方向 ✓ 360° 虹膜扩张", "速度 ✓ 爆发覆盖"],
+        code: (c) => `<OcclusionCut\n  cutFrame={45}\n  variant="iris" holdMaskAsAfterBg\n  maskColor="${c}" coverFrames={16}\n  beforeBg="#000000"\n  renderBefore={() => <OpenTheIris />}\n  renderAfter={({ progress }) => <NewScene opacity={progress} />}\n/>`
+      }
+    ];
+
+    let curDemo = "01A";
+    let curAccent = ACCENTS[0];
+    let frame = 0;
+    let playing = true;
+    let slowMode = false;
+    let debugOn = false;
+    let lastTs = 0;
+    let accMs = 0;
+
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const lerp = (a, b, t) => a + (b - a) * clamp(t, 0, 1);
+    const easeInOutCubic = (t) => {
+      t = clamp(t, 0, 1);
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    };
+    const easeInCubic = (t) => Math.pow(clamp(t, 0, 1), 3);
+    const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+    const prog = (f, a, b, ease = (x) => x) => ease(clamp((f - a) / (b - a), 0, 1));
+
+    function renderStage() {
+      const f = frame;
+      const isBefore = f < CUT;
+      const C = curAccent.color;
+      const D = curAccent.darkBg;
+      let html = "";
+      let guideBox = null;
+
+      if (curDemo === "01A") {
+        const pOut = prog(f, 28, CUT, easeInOutCubic);
+        const pIn = prog(f, CUT, 68, easeOutCubic);
+        if (isBefore) {
+          html += `<rect width="960" height="540" fill="#000000" />`;
+          html += `<text x="392" y="294" text-anchor="end" fill="#FFFFFF" font-size="76" font-weight="900" opacity="${1 - pOut}">F</text>`;
+          html += `<text x="480" y="294" text-anchor="start" fill="#FFFFFF" font-size="76" font-weight="900" opacity="${1 - pOut}">CUS</text>`;
+          html += `<circle cx="436" cy="268" r="28" fill="${C}" />`;
+        } else {
+          const r = lerp(28, 650, pIn);
+          const txtP = prog(f, 62, 78, easeOutCubic);
+          html += `<rect width="960" height="540" fill="#FFFFFF" />`;
+          html += `<circle cx="436" cy="268" r="${r}" fill="${C}" />`;
+          html += `<text x="480" y="268" text-anchor="middle" fill="#FFFFFF" font-size="48" font-weight="900" opacity="${txtP}">Same shape.</text>`;
+          html += `<text x="480" y="314" text-anchor="middle" fill="#FFFFFF" font-size="22" opacity="${txtP * 0.85}">New meaning.</text>`;
+        }
+        guideBox = { x: 436, y: 268, w: 56, h: 56, rx: 28 };
+      } else if (curDemo === "01B") {
+        const pB = prog(f, 26, CUT, easeInOutCubic);
+        const pA = prog(f, CUT, 64, easeOutCubic);
+        const cx = isBefore ? lerp(645, 285, pB) : 285;
+        const w = isBefore ? lerp(165, 150, pB) : 150;
+        const h = isBefore ? lerp(210, 195, pB) : 195;
+        if (isBefore) {
+          html += `<rect width="960" height="540" fill="#000000" />`;
+          html += `<text x="150" y="275" fill="#FFFFFF" font-size="54" font-weight="900" opacity="${1 - pB}">01</text>`;
+          html += `<text x="150" y="308" fill="#8A94A6" font-size="14" letter-spacing="3" opacity="${1 - pB}">MATCH THE BOX</text>`;
+          html += `<rect x="${cx - w / 2}" y="${270 - h / 2}" width="${w}" height="${h}" rx="20" fill="${C}" />`;
+        } else {
+          html += `<rect width="960" height="540" fill="#F7F9FC" />`;
+          html += `<rect x="${cx - w / 2}" y="${270 - h / 2}" width="${w}" height="${h}" rx="20" fill="${C}" />`;
+          html += `<text x="${cx - w / 2 + 18}" y="${270 + h / 2 - 44}" fill="#FFFFFF" font-size="11" letter-spacing="2" opacity="${pA * 0.8}">MATCHED</text>`;
+          html += `<text x="${cx - w / 2 + 18}" y="${270 + h / 2 - 18}" fill="#FFFFFF" font-size="24" font-weight="800" opacity="${pA}">CARD</text>`;
+          html += `<g opacity="${pA}" transform="translate(0 ${(1 - pA) * 16})">
+            <text x="430" y="255" fill="#111827" font-size="40" font-weight="900">Same box.</text>
+            <text x="430" y="305" fill="#111827" font-size="40" font-weight="900">New hierarchy.</text>
+          </g>`;
+        }
+        guideBox = { x: 285, y: 270, w: 150, h: 195, rx: 20 };
+      } else if (curDemo === "02A") {
+        const pMove = prog(f, 35, 62, easeInOutCubic);
+        const pBefore = prog(f, 32, CUT, easeOutCubic);
+        const pAfter = prog(f, CUT, 64, easeOutCubic);
+        const fx = lerp(480, 290, pMove);
+        const fSize = lerp(82, 62, pMove);
+        html += `<rect width="960" height="540" fill="${isBefore ? "#000000" : D}" />`;
+        if (isBefore) {
+          html += `<text x="480" y="218" text-anchor="middle" fill="#9CA3AF" font-size="14" letter-spacing="4" opacity="${1 - pBefore}">BUILT TO BE</text>`;
+        } else {
+          html += `<text x="${lerp(425, 405, pAfter)}" y="286" fill="#FFFFFF" font-size="30" font-weight="700" opacity="${pAfter}">WITHOUT LIMITS.</text>`;
+        }
+        html += `<text x="${fx}" y="290" text-anchor="middle" fill="#FFFFFF" font-size="${fSize}" font-weight="900">FAST</text>`;
+      } else if (curDemo === "02B") {
+        const pB = prog(f, 34, CUT, easeOutCubic);
+        const pA = prog(f, CUT, 64, easeOutCubic);
+        const dots = [
+          { id: "A", col: "#34D399", fx: 452, fy: 242, tx: 265, ty: 200 },
+          { id: "B", col: C,         fx: 508, fy: 242, tx: 415, ty: 200 },
+          { id: "C", col: "#FBBF24", fx: 452, fy: 298, tx: 265, ty: 335 },
+          { id: "D", col: "#8B5CF6", fx: 508, fy: 298, tx: 415, ty: 335 }
+        ];
+        html += `<rect width="960" height="540" fill="${isBefore ? "#000000" : "#F7F9FC"}" />`;
+        if (isBefore) {
+          html += `<text x="480" y="388" text-anchor="middle" fill="#7B8494" font-size="13" letter-spacing="4" opacity="${1 - pB}">FOUR DOTS · ONE SYSTEM</text>`;
+        } else {
+          html += `<g opacity="${pA}" transform="translate(${(1 - pA) * 20} 0)">
+            <text x="550" y="255" fill="#111827" font-size="32" font-weight="800">Dots become</text>
+            <text x="550" y="298" fill="#111827" font-size="32" font-weight="800">a UI grid.</text>
+          </g>`;
+        }
+        dots.forEach((d, i) => {
+          const p = prog(f, 36 + i * 2, 62 + i * 2, easeInOutCubic);
+          const cx = lerp(d.fx, d.tx, p), cy = lerp(d.fy, d.ty, p);
+          const w = lerp(34, 122, p), h = lerp(34, 112, p), rx = lerp(17, 18, p);
+          html += `<rect x="${cx - w / 2}" y="${cy - h / 2}" width="${w}" height="${h}" rx="${rx}" fill="${d.col}" />`;
+          if (!isBefore) {
+            html += `<text x="${cx}" y="${cy + 9}" text-anchor="middle" fill="#FFFFFF" font-size="24" font-weight="800" opacity="${pA}">${d.id}</text>`;
+          }
+        });
+      } else if (curDemo === "03A") {
+        const pM = prog(f, 33, 57, easeInOutCubic);
+        const pB = prog(f, 28, CUT, easeOutCubic);
+        const pDet = prog(f, 50, 66, easeOutCubic);
+        const cx = lerp(518, 480, pM), cy = lerp(270, 245, pM);
+        const sz = lerp(56, 132, pM), rx = lerp(28, 30, pM);
+        html += `<rect width="960" height="540" fill="${isBefore ? "#000000" : "#FFFFFF"}" />`;
+        if (isBefore) {
+          html += `<text x="480" y="294" text-anchor="end" fill="#FFFFFF" font-size="78" font-weight="900" opacity="${1 - pB}">G</text>`;
+        } else {
+          html += `<text x="480" y="360" text-anchor="middle" fill="#111827" font-size="18" font-weight="700" opacity="${pDet}">Glyph → Product</text>`;
+        }
+        html += `<rect x="${cx - sz / 2}" y="${cy - sz / 2}" width="${sz}" height="${sz}" rx="${rx}" fill="${C}" />`;
+        if (!isBefore) {
+          html += `<circle cx="${cx}" cy="${cy}" r="${22 * pDet}" fill="none" stroke="#FFFFFF" stroke-width="12" opacity="${pDet}" />`;
+        }
+        guideBox = { x: 480, y: 245, w: 132, h: 132, rx: 30 };
+      } else if (curDemo === "03B") {
+        const pM = prog(f, 33, 55, easeInOutCubic);
+        const pB = prog(f, 28, CUT, easeOutCubic);
+        const pA = prog(f, CUT, 62, easeOutCubic);
+        const ly = lerp(330, 415, pM), lw = lerp(140, 700, pM);
+        html += `<rect width="960" height="540" fill="${isBefore ? "#000000" : "#FFFFFF"}" />`;
+        if (isBefore) {
+          html += `<g opacity="${1 - pB}" fill="#FFFFFF" text-anchor="middle" font-weight="900" font-size="56">
+            <text x="480" y="232">THINK IN</text><text x="480" y="298">LINES</text>
+          </g>`;
+        } else {
+          html += `<text x="130" y="105" fill="#111827" font-size="20" font-weight="700" opacity="${pA}">The underline becomes the chart.</text>`;
+          const bars = [82, 150, 118, 210, 134];
+          bars.forEach((bh, i) => {
+            const g = prog(f, 48 + i * 3, 66 + i * 3, easeOutCubic);
+            const h = bh * g;
+            const bx = 200 + i * 124;
+            html += `<rect x="${bx}" y="${412 - h}" width="58" height="${h}" rx="8" fill="${i === 3 ? C : "#CBDFFA"}" />`;
+          });
+        }
+        html += `<rect x="${480 - lw / 2}" y="${ly - 3}" width="${lw}" height="6" rx="3" fill="${C}" />`;
+        guideBox = { x: 480, y: 415, w: 700, h: 12, rx: 3 };
+      } else if (curDemo === "04A") {
+        const pB = prog(f, CUT - 12, CUT, easeInCubic);
+        const pA = prog(f, CUT, CUT + 18, easeOutCubic);
+        if (isBefore) {
+          const tx = -380 * pB;
+          html += `<rect width="960" height="540" fill="#000000" />`;
+          html += `<text x="${480 + tx}" y="292" text-anchor="middle" fill="#FFFFFF" font-size="68" font-weight="900">← MOVE</text>`;
+        } else {
+          const tx = 570 * (1 - pA);
+          html += `<rect width="960" height="540" fill="#F7F9FC" />`;
+          html += `<g transform="translate(${tx} 0)">`;
+          ["01", "02", "03"].forEach((num, i) => {
+            const x = 258 + i * 154;
+            const hi = i === 1;
+            html += `<rect x="${x}" y="195" width="136" height="136" rx="18" fill="${hi ? C : "#E8F0FE"}" />`;
+            html += `<text x="${x + 18}" y="310" fill="${hi ? "#FFFFFF" : "#1E3A8A"}" font-size="24" font-weight="800">${num}</text>`;
+          });
+          html += `</g>`;
+          html += `<text x="480" y="388" text-anchor="middle" fill="#6B7280" font-size="13" letter-spacing="4" opacity="${prog(f, 54, 68)}">SAME DIRECTION · MATCHED VELOCITY</text>`;
+        }
+      } else if (curDemo === "04B") {
+        const pB = prog(f, CUT - 14, CUT, easeInCubic);
+        const pA = prog(f, CUT, CUT + 18, easeOutCubic);
+        const deg = isBefore ? 45 * pB : 45 + 45 * pA;
+        html += `<rect width="960" height="540" fill="${isBefore ? "#000000" : C}" />`;
+        if (isBefore) {
+          html += `<text x="480" y="135" text-anchor="middle" fill="#9CA3AF" font-size="13" letter-spacing="4" opacity="${1 - pB}">ROTATION CONTINUES THROUGH THE CUT</text>`;
+        } else {
+          const op = prog(f, 50, 65);
+          html += `<g fill="#FFFFFF" font-size="14" font-weight="700" letter-spacing="3" opacity="${op * 0.8}">
+            <text x="150" y="120">DESIGN</text><text x="810" y="120" text-anchor="end">MOTION</text>
+            <text x="150" y="440">TYPE</text><text x="810" y="440" text-anchor="end">SPACE</text>
+          </g>`;
+        }
+        html += `<g transform="rotate(${deg} 480 270)" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round">
+          <line x1="480" y1="215" x2="480" y2="325" /><line x1="425" y1="270" x2="535" y2="270" />
+        </g>`;
+      } else if (curDemo === "05A") {
+        const pTotal = prog(f, CUT - 14, CUT + 14, easeInOutCubic);
+        const pA = prog(f, CUT, CUT + 14, easeOutCubic);
+        html += `<rect width="960" height="540" fill="${isBefore ? "#000000" : "#FFFFFF"}" />`;
+        if (isBefore) {
+          html += `<circle cx="245" cy="270" r="24" fill="${C}" />`;
+          html += `<text x="290" y="290" fill="#FFFFFF" font-size="56" font-weight="900">HIDE THE CUT</text>`;
+        } else {
+          html += `<text x="480" y="290" text-anchor="middle" fill="#111827" font-size="56" font-weight="900" opacity="${pA}">REVEAL THE IDEA.</text>`;
+        }
+        if (f >= CUT - 14 && f <= CUT + 14) {
+          const offset = (pTotal * 2 - 1) * 1260;
+          html += `<ellipse cx="${480 + offset}" cy="270" rx="680" ry="380" fill="${C}" />`;
+        }
+      } else if (curDemo === "05B") {
+        const pCover = prog(f, CUT - 16, CUT, easeInCubic);
+        const pA = prog(f, CUT, CUT + 16, easeOutCubic);
+        html += `<rect width="960" height="540" fill="${isBefore ? "#000000" : C}" />`;
+        if (isBefore) {
+          html += `<text x="480" y="286" text-anchor="middle" fill="#FFFFFF" font-size="54" font-weight="900">OPEN THE IRIS</text>`;
+          html += `<text x="480" y="324" text-anchor="middle" fill="#6B7280" font-size="13" letter-spacing="4">THE MASK OWNS THE CUT</text>`;
+          const r = lerp(22, 620, pCover);
+          html += `<circle cx="480" cy="270" r="${r}" fill="${C}" />`;
+        } else {
+          html += `<text x="480" y="290" text-anchor="middle" fill="#FFFFFF" font-size="60" font-weight="900" opacity="${pA}">NEW SCENE.</text>`;
+        }
+      }
+
+      if (debugOn) {
+        const phase = Math.abs(f - CUT) <= 1 ? "MATCH" : isBefore ? "BEFORE" : "AFTER";
+        const pCol = phase === "MATCH" ? "#FF3B30" : phase === "BEFORE" ? "#0A7BFF" : "#34C759";
+        if (guideBox) {
+          html += `<rect x="${guideBox.x - guideBox.w / 2}" y="${guideBox.y - guideBox.h / 2}" width="${guideBox.w}" height="${guideBox.h}" rx="${guideBox.rx}" fill="none" stroke="#FFCC00" stroke-width="2.5" stroke-dasharray="7 5" />`;
+        }
+        html += `<g>
+          <rect x="655" y="18" width="285" height="34" rx="8" fill="rgba(10,12,16,0.88)" stroke="${pCol}" stroke-width="1.5" />
+          <circle cx="674" cy="35" r="5" fill="${pCol}" />
+          <text x="688" y="40" fill="#FFFFFF" font-size="13" font-family="monospace">${curDemo} | f=${String(f).padStart(2, "0")} / CUT=${CUT}</text>
+          <text x="928" y="40" text-anchor="end" fill="${pCol}" font-size="13" font-weight="700" font-family="monospace">${phase}</text>
+        </g>`;
+      }
+
+      document.getElementById("stage").innerHTML = html;
+      document.getElementById("scrubber").value = String(f);
+      document.getElementById("frame-readout").textContent = `f = ${String(f).padStart(2, "0")} / ${TOTAL}`;
+
+      const badge = document.getElementById("phase-badge");
+      if (Math.abs(f - CUT) <= 1) {
+        badge.textContent = "MATCH FRAME";
+        badge.style.background = "#FF3B30";
+        badge.style.color = "#FFFFFF";
+      } else if (isBefore) {
+        badge.textContent = "BEFORE";
+        badge.style.background = "#0A7BFF";
+        badge.style.color = "#FFFFFF";
+      } else {
+        badge.textContent = "AFTER";
+        badge.style.background = "#22C55E";
+        badge.style.color = "#FFFFFF";
+      }
+    }
+
+    function renderUI() {
+      document.getElementById("accent-bar").innerHTML = ACCENTS.map((a) => `
+        <button data-accent="${a.id}" class="px-2.5 py-1 rounded-md flex items-center gap-1.5 border cursor-pointer transition ${a.id === curAccent.id ? "border-[var(--primary)] bg-[var(--card)] text-[var(--foreground)] font-medium" : "border-[var(--card-border)] text-[var(--muted-foreground)]"}">
+          <span class="w-3 h-3 rounded-full inline-block" style="background:${a.color}"></span>${a.label}
+        </button>
+      `).join("");
+
+      document.getElementById("demo-grid").innerHTML = DEMOS.map((d) => `
+        <button data-demo="${d.id}" class="text-left px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition ${d.id === curDemo ? "border-[var(--primary)] bg-[var(--card)] text-[var(--foreground)] font-semibold" : "border-[var(--card-border)] text-[var(--muted-foreground)] hover:border-[var(--foreground)]"}">
+          <div class="truncate">${d.id} · ${d.mode.slice(3)}</div>
+          <div class="text-[11px] opacity-75 truncate">${d.sub}</div>
+        </button>
+      `).join("");
+
+      const d = DEMOS.find((x) => x.id === curDemo);
+      document.getElementById("meta-title").textContent = `${d.id} ${d.mode} · ${d.sub}`;
+      document.getElementById("meta-comp").textContent = d.comp;
+      document.getElementById("meta-desc").textContent = d.desc;
+      document.getElementById("checks-bar").innerHTML = d.checks.map((c) => `
+        <span class="px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--card-border)] text-[var(--foreground)] font-mono">${c}</span>
+      `).join("");
+      document.getElementById("meta-code").textContent = d.code(curAccent.color, curAccent.darkBg);
+
+      document.querySelectorAll("[data-accent]").forEach((el) => (el.onclick = () => {
+        curAccent = ACCENTS.find((a) => a.id === el.dataset.accent);
+        renderUI();
+        renderStage();
+      }));
+      document.querySelectorAll("[data-demo]").forEach((el) => (el.onclick = () => {
+        curDemo = el.dataset.demo;
+        frame = 0;
+        playing = true;
+        document.getElementById("play-btn").textContent = "⏸ 暂停";
+        renderUI();
+        renderStage();
+      }));
+    }
+
+    function loop(ts) {
+      if (playing) {
+        if (!lastTs) lastTs = ts;
+        const dt = ts - lastTs;
+        lastTs = ts;
+        const frameMs = slowMode ? 1000 / 12 : 1000 / 30;
+        accMs += dt;
+        if (accMs >= frameMs) {
+          const steps = Math.floor(accMs / frameMs);
+          accMs %= frameMs;
+          frame = (frame + steps) % (TOTAL + 1);
+          renderStage();
+        }
+      } else {
+        lastTs = 0;
+      }
+      requestAnimationFrame(loop);
+    }
+
+    document.getElementById("play-btn").onclick = () => {
+      playing = !playing;
+      document.getElementById("play-btn").textContent = playing ? "⏸ 暂停" : "▶ 播放";
+    };
+    document.getElementById("prev-btn").onclick = () => {
+      playing = false;
+      document.getElementById("play-btn").textContent = "▶ 播放";
+      frame = Math.max(0, frame - 1);
+      renderStage();
+    };
+    document.getElementById("next-btn").onclick = () => {
+      playing = false;
+      document.getElementById("play-btn").textContent = "▶ 播放";
+      frame = Math.min(TOTAL, frame + 1);
+      renderStage();
+    };
+    document.getElementById("cut-btn").onclick = () => {
+      playing = false;
+      document.getElementById("play-btn").textContent = "▶ 播放";
+      frame = CUT;
+      renderStage();
+    };
+    document.getElementById("scrubber").oninput = (e) => {
+      playing = false;
+      document.getElementById("play-btn").textContent = "▶ 播放";
+      frame = Number(e.target.value);
+      renderStage();
+    };
+    document.getElementById("debug-toggle").onchange = (e) => {
+      debugOn = e.target.checked;
+      renderStage();
+    };
+    document.getElementById("slow-btn").onclick = (e) => {
+      slowMode = !slowMode;
+      e.target.textContent = slowMode ? "0.4x 慢放" : "1.0x";
+    };
+    document.getElementById("copy-btn").onclick = async () => {
+      const code = document.getElementById("meta-code").textContent;
+      try {
+        await navigator.clipboard.writeText(code);
+        const btn = document.getElementById("copy-btn");
+        btn.textContent = "已复制 ✓";
+        setTimeout(() => (btn.textContent = "复制调用代码"), 1200);
+      } catch {}
+    };
+
+    renderUI();
+    renderStage();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
